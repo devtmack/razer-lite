@@ -19,16 +19,16 @@ SYNAPSE_PROCESSES = {
 
 
 def launch_command() -> list[str]:
-    """The command that starts this app, minimized, the way a login item should."""
+    """The command a login item runs: put the saved colors back, then quit."""
     if getattr(sys, "frozen", False):  # the packaged .exe / .app
-        return [sys.executable, "--minimized"]
+        return [sys.executable, "--restore"]
     run_py = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "run.py")
     exe = sys.executable
     if platform.system() == "Windows" and exe.lower().endswith("python.exe"):
         pyw = exe[:-len("python.exe")] + "pythonw.exe"
         if os.path.isfile(pyw):
             exe = pyw  # no console window
-    return [exe, run_py, "--minimized"]
+    return [exe, run_py, "--restore"]
 
 
 def _quote(parts: list[str]) -> str:

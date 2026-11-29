@@ -111,6 +111,34 @@ def find_openrgb() -> str | None:
     return None
 
 
+def resource_dir() -> str:
+    """Folder holding files shipped with the app (the repo root when run from source)."""
+    if getattr(sys, "frozen", False):
+        return getattr(sys, "_MEIPASS", os.path.dirname(sys.executable))
+    return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def openrgb_config_dir() -> str:
+    """Our own OpenRGB settings folder, separate from any OpenRGB you set up yourself.
+
+    It only switches on OpenRGB's Razer detectors, so OpenRGB starts faster and
+    doesn't go poking at your motherboard, RAM or graphics card.
+    """
+    from . import settings
+    target = os.path.join(os.path.dirname(settings.path()), "openrgb")
+    template = os.path.join(resource_dir(), "openrgb-config", "OpenRGB.json")
+    dest = os.path.join(target, "OpenRGB.json")
+    try:
+        os.makedirs(target, exist_ok=True)
+        if os.path.isfile(template) and (
+            not os.path.isfile(dest) or os.path.getmtime(template) > os.path.getmtime(dest)
+        ):
+            shutil.copyfile(template, dest)
+    except OSError:
+        pass
+    return target
+
+
 def server_running(host: str = HOST, port: int = PORT) -> bool:
     try:
         with socket.create_connection((host, port), timeout=0.5):
@@ -119,12 +147,18 @@ def server_running(host: str = HOST, port: int = PORT) -> bool:
         return False
 
 
-def start_openrgb(path: str) -> None:
+def openrgb_args(path: str, config_dir: str) -> list[str]:
+    # No --gui: OpenRGB runs invisibly as a background helper, with no window or tray icon.
+    # --server-host keeps it reachable only from this computer.
+    return [path, "--server", "--server-host", HOST, "--noautoconnect", "--config", config_dir]
+
+
+def start_openrgb(path: str) -> subprocess.Popen:
     kwargs = {}
     if platform.system() == "Windows":
         kwargs["creationflags"] = 0x08000000  # CREATE_NO_WINDOW
-    subprocess.Popen(
-        [path, "--server", "--server-host", HOST, "--startminimized"],
+    return subprocess.Popen(
+        openrgb_args(path, openrgb_config_dir()),
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
         **kwargs,
@@ -146,6 +180,7 @@ class Controller:
     def __init__(self, client_factory=None):
         self._factory = client_factory
         self.client = None
+        self.proc = None  # the OpenRGB helper, if we started it
 
     # -- connecting
     def connect(self, wait_seconds: float = 20.0, launch: bool = True) -> str:
@@ -160,9 +195,9 @@ class Controller:
             path = find_openrgb()
             if path is None:
                 raise NotConnected(
-                    "OpenRGB isn't installed yet. Install it (see the README), then click Retry."
+                    "Razer Lite's helper (OpenRGB) is missing. Reinstall Razer Lite, then click Retry."
                 )
-            start_openrgb(path)
+            self.proc = start_openrgb(path)
             started = True
         deadline = time.time() + (wait_seconds if started else 2)
         last_err: Exception | None = None
@@ -176,14 +211,30 @@ class Controller:
                     break
                 time.sleep(1)
         if self.client is None:
-            raise NotConnected(
-                "Couldn't reach OpenRGB. Open OpenRGB, turn on its SDK Server "
-                "(SDK Server tab > Start Server), then click Retry."
-            )
+            raise NotConnected("Couldn't start the lighting helper. Click Retry.")
         if started:
             # OpenRGB needs a moment to finish finding devices after it starts.
             self._wait_for_devices()
         return "Connected"
+
+    def shutdown(self) -> None:
+        """Disconnect, and stop OpenRGB if we were the ones who started it.
+
+        Your lights keep their colors: Razer devices remember the last effect.
+        """
+        try:
+            if self.client is not None:
+                self.client.disconnect()
+        except Exception:  # noqa: BLE001
+            pass
+        self.client = None
+        if self.proc is not None and self.proc.poll() is None:
+            self.proc.terminate()
+            try:
+                self.proc.wait(timeout=5)
+            except Exception:  # noqa: BLE001
+                self.proc.kill()
+        self.proc = None
 
     def _wait_for_devices(self, seconds: float = 8.0):
         end = time.time() + seconds

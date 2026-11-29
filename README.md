@@ -16,40 +16,30 @@ If a device can't do an effect (some headsets only do solid colors), Razer Lite 
 
 ## How it works
 
-Razer Lite doesn't talk to Razer's servers or need a login. It uses **OpenRGB**, a free open-source program that already knows how to control Razer gear on Windows, Mac and Linux. Razer Lite starts OpenRGB quietly in the background and gives you a much simpler window on top of it.
+Razer Lite doesn't need a Razer account or Synapse. Under the hood it uses a bundled copy of
+**OpenRGB**, a free open-source program that already knows how to talk to Razer gear. It runs
+invisibly only while Razer Lite is open and is set to look for Razer devices only, so it starts
+fast and doesn't touch anything else in your PC. Close Razer Lite and nothing is left running;
+your devices keep their colors.
 
-## Setup (one time, about 5 minutes)
+## Install (Windows)
 
-### 1. Quit Razer Synapse
+1. **Quit Razer Synapse** if it's running (right-click the Razer icon by the clock > Exit). It fights
+   other apps for your devices. To stop it coming back: Settings > Apps > Startup, switch off
+   **Razer Synapse** and **Razer Central**. You don't need to uninstall it.
+2. Download **RazerLite-Setup.exe** from the **Releases** page of this repository and run it.
+   It installs just for you, with no admin password. If Windows shows "Windows protected your PC",
+   click **More info > Run anyway** (it shows that for any app that isn't from a big company).
+3. Done. Press the **Windows key**, type **Razer Lite**, and hit Enter.
 
-Synapse and Razer Lite will fight over your devices. Right-click the Razer icon near your clock (Windows) or in the menu bar (Mac) and choose **Exit / Quit**. To stop it coming back, turn it off in startup apps:
+Tick **"Set my colors automatically when I log in"** in the app if you want your colors put back
+every time you start your PC. It applies them and quits, so nothing stays running.
 
-- **Windows:** Settings > Apps > Startup, switch off **Razer Synapse** and **Razer Central**.
-- **Mac:** System Settings > General > Login Items, remove the Razer items.
+To uninstall: Settings > Apps > Installed apps > Razer Lite > Uninstall.
 
-You don't have to uninstall Synapse.
+### Run from the code instead (Mac/Linux, or developers)
 
-### 2. Install OpenRGB
-
-Download it from **[openrgb.org](https://openrgb.org/releases.html)**.
-
-- **Windows:** download the Windows 64-bit zip, open it, and drag the `OpenRGB` folder into `C:\Program Files\`. (So the program ends up at `C:\Program Files\OpenRGB\OpenRGB.exe`.)
-- **Mac:** download the macOS version and drag **OpenRGB** into your **Applications** folder. Open it once by right-clicking it and choosing **Open**. If macOS asks for **Input Monitoring** permission, allow it.
-
-Open OpenRGB once by itself and check your devices show up on the left. If they do, close it.
-
-### 3. Get Razer Lite
-
-Go to the **Releases** page of this repository (right side of the GitHub page) and download:
-
-- **Windows:** `RazerLite-Windows.zip`. Unzip it anywhere and double-click **Razer Lite.exe**. If Windows shows "Windows protected your PC", click **More info > Run anyway** (it's only shown because the app isn't from a big company).
-- **Mac:** `RazerLite-Mac.zip`. Unzip it, drag **Razer Lite** into Applications, then right-click it and choose **Open** the first time.
-
-That's it. Open Razer Lite whenever you want to change colors.
-
-### Run from the code instead (optional)
-
-If you'd rather not download the app, install [Python 3.10+](https://www.python.org/downloads/) and run this in a terminal from this folder:
+Install [Python 3.10+](https://www.python.org/downloads/) and [OpenRGB](https://openrgb.org/releases.html), then:
 
 ```
 pip install -r requirements.txt
@@ -60,13 +50,13 @@ python run.py
 
 | What you see | What to do |
 |---|---|
-| "OpenRGB isn't installed yet" | Do step 2, then click **Retry**. |
-| "Couldn't reach OpenRGB" | Open OpenRGB, go to the **SDK Server** tab, click **Start Server**, then click **Retry** in Razer Lite. |
+| "Razer Synapse is running…" | Quit Synapse (step 1), then click **Rescan**. |
+| "Couldn't start the lighting helper" | Click **Retry**. If it keeps happening, reinstall Razer Lite. |
 | A device is missing | Make sure Synapse is fully closed (step 1), unplug and replug the device, then click **Rescan**. |
 | Wireless device missing | Plug in its USB dongle or cable. Some wireless devices only show up when connected by cable. |
-| Colors reset after a restart | Leave **"Put these colors back when the app opens"** ticked, and open Razer Lite after you log in. |
+| Colors reset after a restart | Tick **"Set my colors automatically when I log in"**. |
 
-If a device still doesn't show up in OpenRGB itself, OpenRGB doesn't support that exact model yet. Check its [supported devices list](https://openrgb.org/devices.html).
+If a device still doesn't show up, OpenRGB may not support that exact model yet. Check its [supported devices list](https://openrgb.org/devices.html).
 
 ## For developers
 
@@ -78,5 +68,10 @@ pytest
 - `razer_lite/backend.py` maps the five simple effects onto whatever modes OpenRGB reports for each device.
 - `razer_lite/app.py` is the window (plain Tkinter, no extra UI libraries).
 - `razer_lite/settings.py` saves your choices to `settings.json` in your app-data folder.
+- `razer_lite/restore.py` is the windowless "put my colors back" mode used at login.
+- `openrgb-config/OpenRGB.json` switches on only OpenRGB's Razer detectors (generated from the OpenRGB 1.1 source).
+- `installer/razer-lite.iss` is the Inno Setup script for the per-user Windows installer.
 
-GitHub Actions builds the Windows and Mac apps on every push. Push a tag like `v0.1.0` to publish them on the Releases page.
+GitHub Actions builds `RazerLite-Setup.exe` on every push (download it from the run's **Artifacts**).
+Push a tag like `v0.1.0` to publish it on the Releases page, together with the OpenRGB source code
+(required by OpenRGB's GPL license, see `THIRD_PARTY_NOTICES.txt`).

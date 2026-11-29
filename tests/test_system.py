@@ -7,9 +7,9 @@ def test_synapse_detection():
     assert not system.synapse_running({"explorer.exe", "openrgb.exe"})
 
 
-def test_launch_command_is_minimized():
+def test_launch_command_restores():
     cmd = system.launch_command()
-    assert cmd[-1] == "--minimized"
+    assert cmd[-1] == "--restore"
     assert cmd[-2].endswith("run.py")
 
 
@@ -19,6 +19,6 @@ def test_autostart_linux_roundtrip(tmp_path, monkeypatch):
     assert not system.autostart_enabled()
     system.set_autostart(True)
     assert system.autostart_enabled()
-    assert "--minimized" in (tmp_path / "autostart" / "razerlite.desktop").read_text()
+    assert "--restore" in (tmp_path / "autostart" / "razerlite.desktop").read_text()
     system.set_autostart(False)
     assert not system.autostart_enabled()
