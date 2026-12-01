@@ -7,7 +7,7 @@ import threading
 import tkinter as tk
 from tkinter import colorchooser
 
-from . import settings
+from . import settings, system
 from .backend import EFFECTS, USES_COLOR, Controller, NotConnected
 
 BG = "#111214"
@@ -87,7 +87,7 @@ class App:
 
         root.title("Razer Lite")
         root.configure(bg=BG)
-        root.minsize(480, 720)
+        root.minsize(480, 680)
         self._build()
         self.connect()
 
@@ -152,9 +152,9 @@ class App:
         # Footer
         foot = tk.Frame(self.root, bg=BG)
         foot.pack(fill="x", side="bottom", padx=20, pady=14)
-        self.restore_var = tk.BooleanVar(value=self.cfg["apply_on_start"])
-        tk.Checkbutton(foot, text="Put these colors back when the app opens",
-                       variable=self.restore_var, command=self._save,
+        self.login_var = tk.BooleanVar(value=self._safe(system.autostart_enabled, False))
+        tk.Checkbutton(foot, text="Set my colors automatically when I log in",
+                       variable=self.login_var, command=self._toggle_login,
                        bg=BG, fg=MUTED, selectcolor=CARD, activebackground=BG,
                        activeforeground=TEXT, font=("Segoe UI", 9),
                        highlightthickness=0, bd=0).pack(anchor="w")
@@ -210,6 +210,23 @@ class App:
             cb.pack(anchor="w")
         return cb
 
+    @staticmethod
+    def _safe(fn, default):
+        try:
+            return fn()
+        except Exception:  # noqa: BLE001
+            return default
+
+    def _toggle_login(self):
+        want = bool(self.login_var.get())
+        try:
+            system.set_autostart(want)
+            self.result.config(text="Razer Lite will start when you log in." if want
+                               else "Razer Lite won't start at login.", fg=MUTED)
+        except Exception as e:  # noqa: BLE001
+            self.login_var.set(not want)
+            self.result.config(text=f"Couldn't change that setting: {e}", fg="#ff6b6b")
+
     # ------------------------------------------------------------ state
     def selected_names(self) -> list[str]:
         return [n for n, v in self.device_vars.items() if v.get()]
@@ -251,7 +268,6 @@ class App:
         self.cfg["selected"] = [] if len(names) == len(self.device_vars) else names
         self.cfg["brightness"] = int(self.bright.get())
         self.cfg["speed"] = int(self.speed.get())
-        self.cfg["apply_on_start"] = bool(self.restore_var.get())
         settings.save(self.cfg)
 
     # ------------------------------------------------------------ actions
@@ -273,6 +289,7 @@ class App:
         self.retry.pack_forget()
 
         def job():
+            self.synapse = self._safe(system.synapse_running, False)
             self.ctl.connect()
             return self.ctl.devices()
 
@@ -292,7 +309,11 @@ class App:
 
     def rescan(self):
         self._set_status("Looking for devices…")
-        self.worker.submit(self.ctl.rescan, lambda devs, err: self._ui(
+        def job():
+            self.synapse = self._safe(system.synapse_running, False)
+            return self.ctl.rescan()
+
+        self.worker.submit(job, lambda devs, err: self._ui(
             lambda: self._set_status(f"Rescan failed: {err}", ok=False) if err else self._got_devices(devs)))
 
     def _got_devices(self, devs):
@@ -303,6 +324,11 @@ class App:
                              "is fully closed, then click Rescan.")
         else:
             self._set_status(f"{n} device{'s' if n != 1 else ''} ready. Changes apply instantly.")
+        if getattr(self, "synapse", False):
+            self._set_status("Razer Synapse is running and may undo your colors. Quit it "
+                             "from the Razer icon near the clock, then click Rescan.", ok=False)
+            self.retry.pack_forget()
+            self.rescan_btn.pack(side="right")
         self._render_devices()
 
     def schedule_apply(self):
@@ -359,10 +385,37 @@ class App:
         self.worker.submit(job, done)
 
 
-def main():
+def main(argv=None):
+    import sys
+    argv = sys.argv[1:] if argv is None else argv
+    if "--restore" in argv:
+        from .restore import restore
+        sys.exit(restore())
     root = tk.Tk()
-    App(root)
+    _set_icon(root)
+    app = App(root)
+
+    def on_close():
+        root.withdraw()
+        # Let any change that's still being sent finish, then stop the helper.
+        app.worker.submit(app.ctl.shutdown, lambda *_: root.after(0, root.destroy))
+
+    root.protocol("WM_DELETE_WINDOW", on_close)
     root.mainloop()
+
+
+def _set_icon(root):
+    import os
+    from .backend import resource_dir
+    ico = os.path.join(resource_dir(), "assets", "razer-lite.ico")
+    png = os.path.join(resource_dir(), "assets", "razer-lite.png")
+    try:
+        if os.name == "nt" and os.path.isfile(ico):
+            root.iconbitmap(default=ico)
+        elif os.path.isfile(png):
+            root.iconphoto(True, tk.PhotoImage(file=png))
+    except tk.TclError:
+        pass
 
 
 if __name__ == "__main__":

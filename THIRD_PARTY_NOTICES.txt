@@ -1,0 +1,19 @@
+Razer Lite includes a copy of OpenRGB
+=====================================
+
+The "OpenRGB" folder inside Razer Lite contains OpenRGB 1.1, an unmodified
+build published by the OpenRGB project (https://openrgb.org).
+
+OpenRGB is free software licensed under the GNU General Public License,
+version 2 or (at your option) any later version. The full license text is
+included in the OpenRGB folder (and at https://www.gnu.org/licenses/old-licenses/gpl-2.0.txt).
+
+Source code: the complete source for this exact version is attached to every
+Razer Lite release as "OpenRGB-source.tar.gz", and is also available at
+https://codeberg.org/OpenRGB/OpenRGB (tag: release_1.1).
+
+Razer Lite is a separate program. It talks to OpenRGB over a local network
+connection (OpenRGB's SDK) and does not include or link to OpenRGB's code.
+
+Razer Lite is not made by or affiliated with Razer Inc. "Razer" is a trademark
+of Razer Inc., used here only to describe which devices the app works with.

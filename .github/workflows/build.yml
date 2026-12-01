@@ -10,6 +10,9 @@ on:
 permissions:
   contents: write
 
+env:
+  OPENRGB_TAG: release_1.1
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -19,38 +22,78 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r requirements.txt pytest
-      - run: pytest -q
+      - run: python -m pytest -q
 
-  build:
+  windows:
     needs: test
-    strategy:
-      matrix:
-        include:
-          - os: windows-latest
-            name: RazerLite-Windows
-          - os: macos-latest
-            name: RazerLite-Mac
-    runs-on: ${{ matrix.os }}
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - run: pip install -r requirements.txt pyinstaller==6.11.1
-      - name: Build app
-        run: pyinstaller --noconfirm --windowed --name "Razer Lite" run.py
-      - name: Zip (Windows)
-        if: runner.os == 'Windows'
-        run: Compress-Archive -Path "dist/Razer Lite/*" -DestinationPath "${{ matrix.name }}.zip"
-      - name: Zip (Mac)
-        if: runner.os == 'macOS'
-        run: cd dist && ditto -c -k --keepParent "Razer Lite.app" "../${{ matrix.name }}.zip"
+
+      - name: Build Razer Lite.exe
+        run: >
+          pyinstaller --noconfirm --windowed --onedir --name "Razer Lite"
+          --icon assets/razer-lite.ico
+          --add-data "assets:assets" --add-data "openrgb-config:openrgb-config"
+          --exclude-module unittest --exclude-module pydoc --exclude-module test
+          run.py
+
+      - name: Bundle OpenRGB (unmodified official Windows build)
+        shell: pwsh
+        run: |
+          $rel = Invoke-RestMethod "https://codeberg.org/api/v1/repos/OpenRGB/OpenRGB/releases/tags/$env:OPENRGB_TAG"
+          Write-Host "OpenRGB release assets:"; $rel.assets | ForEach-Object { Write-Host "  $($_.name)" }
+          $asset = $rel.assets | Where-Object { $_.name -match 'windows' -and $_.name -match '64' -and $_.name -match '\.zip$' } | Select-Object -First 1
+          if (-not $asset) { throw "No Windows 64-bit zip found in OpenRGB $env:OPENRGB_TAG" }
+          Invoke-WebRequest $asset.browser_download_url -OutFile openrgb.zip
+          Expand-Archive openrgb.zip -DestinationPath openrgb-unpacked
+          $exe = Get-ChildItem openrgb-unpacked -Recurse -Filter OpenRGB.exe | Select-Object -First 1
+          if (-not $exe) { throw "OpenRGB.exe not found in $($asset.name)" }
+          $dest = "dist/Razer Lite/OpenRGB"
+          New-Item -ItemType Directory -Force $dest | Out-Null
+          Copy-Item "$($exe.DirectoryName)/*" $dest -Recurse -Force
+          if (-not (Get-ChildItem $dest -Filter "LICENSE*")) {
+            Invoke-WebRequest "https://codeberg.org/OpenRGB/OpenRGB/raw/tag/$env:OPENRGB_TAG/LICENSE" -OutFile "$dest/LICENSE"
+          }
+          Invoke-WebRequest "https://codeberg.org/OpenRGB/OpenRGB/archive/$env:OPENRGB_TAG.tar.gz" -OutFile OpenRGB-source.tar.gz
+          Copy-Item THIRD_PARTY_NOTICES.txt "dist/Razer Lite/"
+          "{0:N1} MB installed size" -f ((Get-ChildItem "dist/Razer Lite" -Recurse | Measure-Object Length -Sum).Sum / 1MB)
+
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
+          $version = if ($env:GITHUB_REF -like "refs/tags/v*") { $env:GITHUB_REF_NAME.TrimStart("v") } else { "0.1.0" }
+          & $iscc "/DMyAppVersion=$version" installer/razer-lite.iss
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
+          "{0:N1} MB installer" -f ((Get-Item dist/RazerLite-Setup.exe).Length / 1MB)
+
+      - name: Smoke test (app starts, finds its bundled OpenRGB, quits)
+        shell: pwsh
+        run: |
+          $p = Start-Process "dist/Razer Lite/Razer Lite.exe" -ArgumentList "--restore" -PassThru
+          if (-not $p.WaitForExit(60000)) { $p.Kill(); throw "Razer Lite --restore did not finish in 60s" }
+          Write-Host "exit code $($p.ExitCode) (this CI machine has no RGB devices; we only check it starts and cleans up)"
+          if (Get-Process OpenRGB -ErrorAction SilentlyContinue) { throw "OpenRGB helper was left running" }
+
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.name }}
-          path: ${{ matrix.name }}.zip
-      - name: Attach to release
+          name: RazerLite-Setup
+          path: dist/RazerLite-Setup.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OpenRGB-source
+          path: OpenRGB-source.tar.gz
+
+      - name: Publish release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: ${{ matrix.name }}.zip
+          files: |
+            dist/RazerLite-Setup.exe
+            OpenRGB-source.tar.gz

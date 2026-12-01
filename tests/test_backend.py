@@ -156,3 +156,35 @@ def test_settings_roundtrip(tmp_path):
     assert settings.load(str(f))["color"] == settings.DEFAULTS["color"]
     assert settings.hex_to_rgb("#0f8") == (0, 255, 136)
     assert settings.rgb_to_hex((0, 255, 136)) == "#00ff88"
+
+
+def test_openrgb_args_are_private_and_headless():
+    from razer_lite.backend import openrgb_args
+    args = openrgb_args("OpenRGB.exe", "/cfg")
+    assert "--gui" not in args and "--startminimized" not in args
+    assert args[args.index("--server-host") + 1] == "127.0.0.1"
+    assert args[args.index("--config") + 1] == "/cfg"
+
+
+def test_bundled_openrgb_config_only_enables_razer():
+    import json, os
+    from razer_lite.backend import resource_dir
+    cfg = json.load(open(os.path.join(resource_dir(), "openrgb-config", "OpenRGB.json")))
+    det = cfg["Detectors"]["detectors"]
+    on = [n for n, v in det.items() if v]
+    assert len(det) > 1000 and on
+    assert all("razer" in n.lower() for n in on)
+
+
+def test_restore_applies_saved_settings(tmp_path, monkeypatch):
+    from razer_lite import restore as app_mod
+    monkeypatch.setattr(settings, "path", lambda: str(tmp_path / "s.json"))
+    cfg = settings.load()
+    cfg.update(color="#ff0000", effect="Solid", brightness=100, selected=["kb"])
+    settings.save(cfg)
+    kb = FakeDevice("kb", DeviceType.KEYBOARD, razer_modes())
+    mouse = FakeDevice("mouse", DeviceType.MOUSE, razer_modes())
+    client = SimpleNamespace(devices=[kb, mouse], update=lambda: None, disconnect=lambda: None)
+    assert app_mod.restore(Controller(client_factory=lambda: client)) == 0
+    assert kb.calls[-1][3] == [RGBColor(255, 0, 0)]
+    assert mouse.calls == []
